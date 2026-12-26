@@ -4,12 +4,14 @@ import { useNeko } from '@/state/provider'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { assistantStore, askAssistant, clearAssistant, approveAssistantAction } from './store'
+import { captureScreen } from './control'
 
 export function Assistant() {
   const neko = useNeko()
   const store = assistantStore(neko)
   const { messages, draft, busy, error, pending, notice } = useStore(store)
   const [shareScreen, setShareScreen] = useState(false)
+  const [preview, setPreview] = useState(null)
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col" data-testid="assistant">
       <div className="border-b px-4 py-3 text-xs leading-5 text-muted-foreground">
@@ -89,10 +91,44 @@ export function Assistant() {
         className="space-y-2 border-t p-3"
         onSubmit={(event) => {
           event.preventDefault()
-          void askAssistant(neko, shareScreen)
+          if (!shareScreen) {
+            void askAssistant(neko)
+            return
+          }
           setShareScreen(false)
+          try {
+            setPreview(captureScreen(neko.client))
+          } catch (error) {
+            store.setState({ error: error.message || 'Could not capture the screen.' })
+          }
         }}
       >
+        {preview && (
+          <div className="space-y-2 rounded-lg border p-3" role="group" aria-label="Review screenshot before sending">
+            <p className="text-xs font-semibold">Review before sending</p>
+            <p className="text-xs text-muted-foreground">
+              This image and your message will leave the room and be sent to the AI provider. Check for passwords,
+              private messages, or other sensitive information.
+            </p>
+            <img src={preview.data} alt="Screenshot to send to the AI provider" className="max-h-36 max-w-full" />
+            <div className="flex gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => setPreview(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const frame = preview
+                  setPreview(null)
+                  void askAssistant(neko, frame)
+                }}
+              >
+                Send screenshot
+              </Button>
+            </div>
+          </div>
+        )}
         {notice && (
           <p role="status" className="text-xs text-muted-foreground">
             {notice}
@@ -108,14 +144,14 @@ export function Assistant() {
           placeholder="Ask the assistant…"
           value={draft}
           maxLength={3000}
-          disabled={busy}
+          disabled={busy || !!preview}
           onChange={(event) => store.setState({ draft: event.target.value })}
         />
         <label className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
           <input
             type="checkbox"
             checked={shareScreen}
-            disabled={busy}
+            disabled={busy || !!preview}
             onChange={(event) => setShareScreen(event.target.checked)}
             className="mt-1"
           />
@@ -123,10 +159,18 @@ export function Assistant() {
           requires approval.
         </label>
         <div className="flex items-center justify-between gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={() => clearAssistant(neko)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setPreview(null)
+              clearAssistant(neko)
+            }}
+          >
             Clear conversation
           </Button>
-          <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
+          <Button type="submit" size="sm" disabled={busy || !!preview || !draft.trim()}>
             Send
           </Button>
         </div>

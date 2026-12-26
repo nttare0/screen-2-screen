@@ -1,12 +1,12 @@
 import { createStore } from 'zustand/vanilla'
 import { scoped } from '@/state/app'
-import { captureScreen, parseSuggestion, performSuggestion } from './control'
+import { parseSuggestion, performSuggestion } from './control'
 
 export const assistantStore = scoped(() =>
   createStore(() => ({ messages: [], draft: '', busy: false, error: '', controller: null, pending: null, notice: '' })),
 )
 
-export async function askAssistant(neko, shareScreen = false) {
+export async function askAssistant(neko, screen = null) {
   const store = assistantStore(neko)
   const { draft, messages, busy } = store.getState()
   if (busy || !draft.trim()) return
@@ -18,7 +18,17 @@ export async function askAssistant(neko, shareScreen = false) {
   ]
   store.setState({ busy: true, error: '', controller, pending: null, notice: '' })
   try {
-    const screen = shareScreen ? captureScreen(neko.client) : null
+    if (
+      screen &&
+      (Date.now() - screen.capturedAt > 60000 ||
+        Date.now() < screen.capturedAt ||
+        neko.client.state.session_id !== screen.session ||
+        neko.client.state.connection.status !== 'connected' ||
+        !neko.client.state.video.playing ||
+        neko.client.state.screen.size.width !== screen.remoteWidth ||
+        neko.client.state.screen.size.height !== screen.remoteHeight)
+    )
+      throw new Error('The screenshot is no longer current. Capture a new one.')
     const headers = { ...neko.client.api.headers(true), 'x-assistant-request': '1' }
     const response = await fetch('/assistant/chat', {
       method: 'POST',

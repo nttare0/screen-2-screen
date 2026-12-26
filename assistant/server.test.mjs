@@ -12,7 +12,7 @@ async function setup(t, overrides = {}) {
     fetchImpl: async (url, options) => {
       requests.push({ url: String(url), options });
       if (String(url).includes("/api/whoami"))
-        return new Response("{}", { status: 200 });
+        return Response.json({ id: "session-a" });
       return Response.json({ choices: [{ message: { content: "Hello!" } }] });
     },
     ...overrides,
@@ -88,7 +88,7 @@ test("refuses insecure provider URLs and hides provider errors", async (t) => {
   const failure = await setup(t, {
     fetchImpl: async (url) =>
       String(url).includes("whoami")
-        ? new Response("{}")
+        ? Response.json({ id: "session-a" })
         : new Response("provider-secret", { status: 500 }),
   });
   const response = await failure.send(conversation);
@@ -118,4 +118,65 @@ test("forwards a screenshot only when explicitly supplied and refuses invalid im
   });
   assert.equal(invalid.status, 400);
   assert.equal(requests.length, 3);
+});
+
+test("limits each authenticated Neko session independently", async (t) => {
+  let providerCalls = 0;
+  const { send } = await setup(t, {
+    fetchImpl: async (url, options) => {
+      if (String(url).includes("/api/whoami"))
+        return Response.json({
+          id: options.headers.cookie === "session=b" ? "b" : "a",
+        });
+      providerCalls++;
+      return Response.json({ choices: [{ message: { content: "ok" } }] });
+    },
+  });
+  for (let i = 0; i < 5; i++)
+    assert.equal((await send(conversation)).status, 200);
+  assert.equal((await send(conversation)).status, 429);
+  assert.equal((await send(conversation, { cookie: "session=b" })).status, 200);
+  assert.equal(providerCalls, 6);
+});
+
+test("refuses malformed whoami identities rather than sharing an anonymous quota", async (t) => {
+  let calls = 0;
+  const { send } = await setup(t, {
+    fetchImpl: async () => {
+      calls++;
+      return Response.json({});
+    },
+  });
+  assert.equal((await send(conversation)).status, 503);
+  assert.equal(calls, 1);
+});
+
+test("adapts an explicitly configured Anthropic messages API including vision", async (t) => {
+  const requests = [];
+  const { send } = await setup(t, {
+    providerKind: "anthropic",
+    endpoint: "https://provider.example/v1/messages",
+    fetchImpl: async (url, options) => {
+      requests.push({ url: String(url), options });
+      if (String(url).includes("whoami")) return Response.json({ id: "me" });
+      return Response.json({
+        content: [{ type: "text", text: "hello from provider" }],
+      });
+    },
+  });
+  const response = await send({
+    ...conversation,
+    screen: { data: "data:image/jpeg;base64,YWJj", width: 800, height: 450 },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { content: "hello from provider" });
+  assert.equal(requests[1].options.headers["x-api-key"], "server-secret");
+  assert.equal(requests[1].options.headers["anthropic-version"], "2023-06-01");
+  assert.equal(requests[1].options.headers.authorization, undefined);
+  const body = JSON.parse(requests[1].options.body);
+  assert.match(body.system, /user must approve/);
+  assert.deepEqual(body.messages[0].content[1], {
+    type: "image",
+    source: { type: "base64", media_type: "image/jpeg", data: "YWJj" },
+  });
 });
