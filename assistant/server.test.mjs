@@ -180,3 +180,71 @@ test("adapts an explicitly configured Anthropic messages API including vision", 
     source: { type: "base64", media_type: "image/jpeg", data: "YWJj" },
   });
 });
+
+test("uses real HTTP sockets for authentication and provider requests without leaking credentials", async (t) => {
+  const { createServer } = await import("node:http");
+  let providerCount = 0;
+  let authHeader;
+  let providerHeaders;
+  let providerPayload;
+  const neko = createServer((req, res) => {
+    authHeader = req.headers.authorization;
+    if (req.url !== "/api/whoami" || authHeader !== "Bearer room-token") {
+      res.writeHead(401).end();
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ id: "room-session", profile: {}, state: {} }));
+  });
+  const provider = createServer(async (req, res) => {
+    providerCount++;
+    providerHeaders = req.headers;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    providerPayload = JSON.parse(Buffer.concat(chunks));
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: "socket response" } }],
+      }),
+    );
+  });
+  await Promise.all(
+    [neko, provider].map(
+      (server) =>
+        new Promise((resolve) => server.listen(0, "127.0.0.1", resolve)),
+    ),
+  );
+  t.after(() => {
+    neko.close();
+    provider.close();
+  });
+  const { send } = await setup(t, {
+    nekoUrl: `http://127.0.0.1:${neko.address().port}`,
+    // Keep the actual HTTP implementation and authentication path; substitute only
+    // the fake provider's destination because production requires HTTPS.
+    fetchImpl: (url, options) =>
+      fetch(
+        String(url).startsWith("https://provider.example/")
+          ? `http://127.0.0.1:${provider.address().port}/v1/chat/completions`
+          : url,
+        options,
+      ),
+  });
+  const denied = await send(conversation, {
+    cookie: "",
+    authorization: "Bearer wrong",
+  });
+  assert.equal(denied.status, 401);
+  assert.equal(providerCount, 0);
+  const response = await send(conversation, {
+    cookie: "",
+    authorization: "Bearer room-token",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { content: "socket response" });
+  assert.equal(authHeader, "Bearer room-token");
+  assert.equal(providerHeaders.authorization, "Bearer server-secret");
+  assert.equal(providerHeaders.cookie, undefined);
+  assert.deepEqual(providerPayload.messages, conversation.messages);
+});
