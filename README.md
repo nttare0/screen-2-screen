@@ -9,26 +9,16 @@ The streaming backend is Neko's Go server and browser runtime, not a JavaScript 
 - **Workspace UI** — navigation rail, session header, immersive screen, compact control dock, and a collapsible activity panel for chat, files, people, and settings.
 - **Real room features** — control request/handoff/lock, administrator permissions, clipboard, resolution, fullscreen/PiP, emotes, microphone sharing, chat, and file transfer.
 - **Light/dark themes** — semantic tokens, persisted theme choice, keyboard-accessible Radix/shadcn primitives, responsive mobile sheet.
-- **Explicit local preview** — `?demo=1` renders a local canvas “stream” and in-memory room data so the UI can be explored without a server. It is clearly labeled and never pretends to be a live connection.
 - **Container packaging** — multi-stage build of the redesigned client and pinned Go server on top of the upstream Firefox runtime image.
 
-## Quick start: local preview
+## Build the client
 
-Requires Node.js 22.12+.
+Requires Node.js 22.12+ and a running Neko v3 server for room functionality.
 
 ```bash
 npm ci
-npm run dev:demo
-```
-
-Open http://localhost:3000. The preview signs in automatically with local demo data. To exercise the sign-in flow, log out from Settings and use any display name with password `demo`.
-
-The preview is also available on the normal dev server or a production build by appending `?demo=1`. It is opt-in; the default path always tries the real backend.
-
-```bash
-npm run dev            # live mode; set NEKO_URL to proxy a backend
 npm run build          # production client bundle in client/dist
-npm run preview        # serve the production bundle on port 3000
+NEKO_URL=http://localhost:8080 npm run dev  # proxy to an existing server
 ```
 
 ## Run the real room
@@ -64,11 +54,11 @@ Vite proxies `/api`, including WebSockets, to `NEKO_URL`. The browser talks only
 ## Verify
 
 ```bash
-npm run check          # types, format, lint, import cycles, unit tests, production build
+npm run check          # format, lint, import cycles, unit tests, production build
 npm run test:browser   # Playwright workspace tests at desktop and mobile sizes
 ```
 
-Browser tests use the normal dev server and enter the preview through `?demo=1`; they also check that live mode does not fall back to demo when the backend is absent. Install a browser first if needed:
+Browser tests exercise the sign-in and offline flows with API responses stubbed; they do not verify streaming. Install a browser first if needed:
 
 ```bash
 npx playwright install chromium
@@ -82,7 +72,7 @@ NEKO_ADMIN_PASSWORD=... NEKO_USER_PASSWORD=... \
 npm run test:e2e --workspace=screen-2-screen-client
 ```
 
-That test needs a running Neko desktop and, for its remote-typing step, a KDE/X session. It is not part of the local preview suite.
+That test needs a running Neko desktop and, for its remote-typing step, a KDE/X session. It is not part of the browser suite.
 
 A ready-to-enable CI workflow is provided at `docs/ci.example.yml` (client checks, browser tests, and a container image build). Copy it to `.github/workflows/ci.yml` in a checkout whose GitHub connection has workflow permission.
 
@@ -101,7 +91,7 @@ pinned Neko Go server
 upstream Firefox + X11 runtime
 ```
 
-The preview swaps only the outer connection/media boundary (`client/src/demo/`) through the core's injectable API/socket/transport options. Production code paths remain the default.
+The JavaScript client connects to the Neko API and streams over WebRTC. The Go server and desktop runtime remain upstream-based.
 
 More detail: `docs/REBUILD_PLAN.md`, `docs/PROVENANCE.md`, `client/README.md`, and `client/core/README.md`.
 
@@ -112,3 +102,29 @@ This is a single-room application, not a multi-room SaaS. Anyone with the room p
 ## License
 
 Apache-2.0. Upstream Neko code and copyright headers are preserved; see `LICENSE` and `docs/PROVENANCE.md`. shadcn/ui primitives are MIT (`licenses/shadcn-ui.txt`); bundled Inter/Manrope fonts are SIL OFL (`licenses/fonts/`).
+
+### HTTPS on an Oracle Cloud VM (or other Docker host)
+
+For a public deployment, serve the frontend and Neko API together from the VM. This avoids cross-origin cookies and ensures the API and WebSocket share the same HTTPS origin. The optional Caddy profile provisions TLS for a domain with a public DNS record; Vercel is not needed for this setup.
+
+1. Create a VM with Docker and Docker Compose. Verify the selected image/architecture is supported by `ghcr.io/m1k1o/neko/firefox:3.2.0`. Point a domain's DNS A record to the VM's public IPv4 address.
+2. In Oracle's network security rules **and** the VM firewall, allow inbound TCP 80 and 443 and UDP 52000–52100. Restrict SSH to trusted addresses. Do not expose TCP 8080 publicly when using the HTTPS profile.
+3. Clone this repository and check out the desired release/branch. Copy `.env.example` to `.env` and set `NEKO_PUBLIC_IP` to the VM's public IP, `NEKO_DOMAIN` to the DNS name, `NEKO_HTTP_BIND=127.0.0.1`, and strong distinct user/admin passwords. Keep `.env` private. Reduce `NEKO_SCREEN` if the VM is resource-constrained.
+4. Start with `docker compose --profile https up --build -d`. Visit `https://YOUR_DOMAIN` after DNS resolves and Caddy obtains a certificate. If it fails, inspect `docker compose logs caddy neko` without sharing passwords or private information.
+5. Join using the user password and test with a second browser/device. Verify chat, input handoff, and video/audio. If the UI loads but video does not, check the public IP, UDP rules and host firewall. HTTPS must work before testing microphone or clipboard permissions.
+
+The Firefox runtime and this application's server need a persistent VM and are not Vercel serverless functions. For operational security, keep the VM and images updated, protect the admin password, back up the Caddy volumes if needed, and review Oracle costs and free-tier limits. This is one shared room, not a multi-tenant service. These deployment steps have not been validated against an Oracle VM in this environment.
+
+### Optional AI assistant
+
+The HTTPS deployment can also provide a private-per-browser assistant panel. Configure an **OpenAI-compatible chat completions** provider by setting `ASSISTANT_API_URL` (the full HTTPS chat-completions URL), `ASSISTANT_MODEL`, and, if required, `ASSISTANT_API_KEY` in the server's `.env`, then restart with `docker compose --profile https up --build -d`. These settings belong on the server only; never put a key in Vercel client variables or source code. If unset, the assistant reports that it is not configured. Providers with different API formats require an adapter; a key alone does not identify a provider or model. A self-hosted provider needs a secure HTTPS endpoint reachable from the assistant container.
+
+Only authenticated room members can use the assistant. Any room member can consume the configured provider's quota, so set spending limits with the provider and share room credentials carefully. The assistant sends only the conversation entered in its panel to that provider, including recent messages as context; it does not automatically send the shared screen or room chat. Conversations remain in the current browser session, are cleared on logout, and are not shared with other room members. The external provider's retention and privacy policies still apply. AI answers can be wrong; avoid sending secrets or sensitive data.
+
+The assistant is served by a separate Node service through the HTTPS profile; it is not available from the static Vercel deployment or from Neko's port 8080 alone. Its tests use a fake provider (`npm run check:assistant`); a real provider and Neko deployment must be configured to verify the complete flow.
+
+#### Reviewed screen actions
+
+To get a cursor or keyboard suggestion, check **Send one screenshot** in the Assistant panel and send a request. This sends a single frame of the shared screen to the configured provider, which must support OpenAI-compatible image input. The screen may contain passwords or other private information: inspect it before opting in. No screenshot is sent on ordinary assistant messages.
+
+The assistant can propose one mouse move, left-click, limited key press, or short printable-ASCII text action at a time. The proposal includes a screenshot and, for pointer actions, a marker. The user must check the current screen and click **Approve and perform** for each action; nothing runs automatically. It only works while that user holds room control, the input connection is open, and the screenshot is under one minute old. The remote screen can change even within that minute, and input delivery or model coordinates may be wrong, so review carefully and verify the result. Unsupported or malformed suggestions cannot execute. This feature has not yet been tested against a live room or a real vision model.
