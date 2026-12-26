@@ -1,5 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { assistantStore, askAssistant, clearAssistant } from './store'
+import { captureScreen } from './control'
 const make = () => ({ client: { api: { headers: () => ({ 'Content-Type': 'application/json' }) } } })
 
 test('sends only the assistant conversation and retains drafts on errors', async () => {
@@ -47,7 +48,8 @@ test('shares a frame only by request and stages a suggestion without executing i
   vi.stubGlobal('fetch', fetchMock)
   const store = assistantStore(neko)
   store.setState({ draft: 'Click the button' })
-  await askAssistant(neko, true)
+  const frame = captureScreen(neko.client)
+  await askAssistant(neko, frame)
   const request = JSON.parse(fetchMock.mock.calls[0][1].body)
   expect(request.screen).toEqual({ data: 'data:image/jpeg;base64,YWJj', width: 1280, height: 720 })
   expect(drawImage).toHaveBeenCalledOnce()
@@ -55,5 +57,28 @@ test('shares a frame only by request and stages a suggestion without executing i
   expect(store.getState().messages.at(-1).content).toBe('Click this')
   clearAssistant(neko)
   expect(store.getState().pending).toBeNull()
+  vi.unstubAllGlobals()
+})
+
+test('does not send an expired or changed screenshot', async () => {
+  const neko = make()
+  neko.client.state = {
+    connection: { status: 'connected' },
+    video: { playing: true },
+    session_id: 'me',
+    screen: { size: { width: 1600, height: 900 } },
+  }
+  const store = assistantStore(neko)
+  store.setState({ draft: 'Review' })
+  const mock = vi.fn()
+  vi.stubGlobal('fetch', mock)
+  const screen = { capturedAt: Date.now() - 61000, session: 'me', remoteWidth: 1600, remoteHeight: 900 }
+  await askAssistant(neko, screen)
+  expect(mock).not.toHaveBeenCalled()
+  expect(store.getState().error).toMatch(/no longer current/)
+  screen.capturedAt = Date.now()
+  neko.client.state.session_id = 'different-session'
+  await askAssistant(neko, screen)
+  expect(mock).not.toHaveBeenCalled()
   vi.unstubAllGlobals()
 })

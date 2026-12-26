@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     shm_size: 2gb
     ports:
-      - "${NEKO_HTTP_BIND:-0.0.0.0}:8080:8080"
+      - "${NEKO_HTTP_BIND:-127.0.0.1}:8080:8080"
       - "52000-52100:52000-52100/udp"
     environment:
       NEKO_MEMBER_PROVIDER: multiuser
@@ -18,7 +18,7 @@ services:
       NEKO_DESKTOP_SCREEN: ${NEKO_SCREEN:-1920x1080@30}
       NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_USER_PASSWORD:?set NEKO_USER_PASSWORD in .env}
       NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_ADMIN_PASSWORD:?set NEKO_ADMIN_PASSWORD in .env}
-      NEKO_FILETRANSFER_ENABLED: ${NEKO_FILETRANSFER_ENABLED:-true}
+      NEKO_FILETRANSFER_ENABLED: ${NEKO_FILETRANSFER_ENABLED:-false}
     # Optional persistent Firefox profile:
     # volumes:
     #   - ./profile:/home/neko/.mozilla/firefox/profile.default
@@ -45,6 +45,7 @@ services:
     profiles: ["https"]
     restart: unless-stopped
     environment:
+      ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-openai}
       ASSISTANT_API_URL: ${ASSISTANT_API_URL:-}
       ASSISTANT_API_KEY: ${ASSISTANT_API_KEY:-}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}

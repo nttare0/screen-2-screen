@@ -31,7 +31,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open http://localhost:8080. Sign in with any display name and the user or admin password from `.env`.
+Open http://localhost:8080 on the Docker host. Port 8080 binds to loopback by default; use the HTTPS profile below for remote access. Sign in with any display name and the user or admin password from `.env`.
 
 Important deployment settings:
 
@@ -39,7 +39,7 @@ Important deployment settings:
 - TCP `8080` serves the app and API. UDP `52000-52100` carries WebRTC media and must be allowed through firewalls/security groups.
 - Put the app behind HTTPS for production. Clipboard, microphone, and secure-context browser APIs require it.
 - Passwords are required; the compose file refuses to start with empty values. Do not commit `.env`.
-- File transfer is enabled by default in this compose file (`NEKO_FILETRANSFER_ENABLED=true`). Disable it if you do not want a shared upload/download directory.
+- File transfer is disabled by default. Set `NEKO_FILETRANSFER_ENABLED=true` only if you want a shared upload/download directory.
 
 The container reuses `ghcr.io/m1k1o/neko/firefox:3.2.0` for the virtual desktop and replaces its web client and server binary with this repository's build. See `Dockerfile` for overridable Node/Go/base image arguments.
 
@@ -117,14 +117,14 @@ The Firefox runtime and this application's server need a persistent VM and are n
 
 ### Optional AI assistant
 
-The HTTPS deployment can also provide a private-per-browser assistant panel. Configure an **OpenAI-compatible chat completions** provider by setting `ASSISTANT_API_URL` (the full HTTPS chat-completions URL), `ASSISTANT_MODEL`, and, if required, `ASSISTANT_API_KEY` in the server's `.env`, then restart with `docker compose --profile https up --build -d`. These settings belong on the server only; never put a key in Vercel client variables or source code. If unset, the assistant reports that it is not configured. Providers with different API formats require an adapter; a key alone does not identify a provider or model. A self-hosted provider needs a secure HTTPS endpoint reachable from the assistant container.
+The HTTPS deployment can also provide a private-per-browser assistant panel. Set `ASSISTANT_PROVIDER=openai` (the default) for an OpenAI-compatible chat-completions API, or `ASSISTANT_PROVIDER=anthropic` for the Anthropic Messages API. Set `ASSISTANT_API_URL` to the full HTTPS endpoint (for example `https://api.anthropic.com/v1/messages` for Anthropic), `ASSISTANT_MODEL` to a model supported by that provider, and `ASSISTANT_API_KEY` in the server's `.env`, then restart with `docker compose --profile https up --build -d`. These settings belong on the server only; never put a key in Vercel client variables or source code. If unset, the assistant reports that it is not configured. Providers with different API formats require an adapter; a key alone does not identify a provider or model. A self-hosted provider needs a secure HTTPS endpoint reachable from the assistant container.
 
-Only authenticated room members can use the assistant. Any room member can consume the configured provider's quota, so set spending limits with the provider and share room credentials carefully. The assistant sends only the conversation entered in its panel to that provider, including recent messages as context; it does not automatically send the shared screen or room chat. Conversations remain in the current browser session, are cleared on logout, and are not shared with other room members. The external provider's retention and privacy policies still apply. AI answers can be wrong; avoid sending secrets or sensitive data.
+Only authenticated room members can use the assistant. The service limits requests to five per Neko session per minute, alongside a global limit of 20 per minute and three concurrent requests. These are in-memory safeguards, not per-person billing controls: new sessions and service restarts reset limits. Any room member can consume the configured provider's quota, so set spending limits with the provider and share room credentials carefully. The assistant sends only the conversation entered in its panel to that provider, including recent messages as context; it does not automatically send the shared screen or room chat. Conversations remain in the current browser session, are cleared on logout, and are not shared with other room members. The external provider's retention and privacy policies still apply. AI answers can be wrong; avoid sending secrets or sensitive data.
 
 The assistant is served by a separate Node service through the HTTPS profile; it is not available from the static Vercel deployment or from Neko's port 8080 alone. Its tests use a fake provider (`npm run check:assistant`); a real provider and Neko deployment must be configured to verify the complete flow.
 
 #### Reviewed screen actions
 
-To get a cursor or keyboard suggestion, check **Send one screenshot** in the Assistant panel and send a request. This sends a single frame of the shared screen to the configured provider, which must support OpenAI-compatible image input. The screen may contain passwords or other private information: inspect it before opting in. No screenshot is sent on ordinary assistant messages.
+To get a cursor or keyboard suggestion, check **Send one screenshot** in the Assistant panel and send a request. Review the captured frame and explicitly choose **Send screenshot** before it leaves the browser. This sends a single frame of the shared screen to the configured provider, which must support image input for its configured model. The screen may contain passwords or other private information: inspect it before sending. No screenshot is sent on ordinary assistant messages.
 
 The assistant can propose one mouse move, left-click, limited key press, or short printable-ASCII text action at a time. The proposal includes a screenshot and, for pointer actions, a marker. The user must check the current screen and click **Approve and perform** for each action; nothing runs automatically. It only works while that user holds room control, the input connection is open, and the screenshot is under one minute old. The remote screen can change even within that minute, and input delivery or model coordinates may be wrong, so review carefully and verify the result. Unsupported or malformed suggestions cannot execute. This feature has not yet been tested against a live room or a real vision model.

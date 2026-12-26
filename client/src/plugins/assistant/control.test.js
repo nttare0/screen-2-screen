@@ -1,4 +1,7 @@
 import { test, expect, vi } from 'vitest'
+// Integration test intentionally exercises the core wire encoder, not a mock.
+// eslint-disable-next-line no-restricted-imports
+import { DataChannelInput } from '../../../core/src/input/datachannel.js'
 import { parseSuggestion, performSuggestion } from './control'
 import { assistantStore, approveAssistantAction } from './store'
 
@@ -81,4 +84,38 @@ test('sends only a whitelisted key or reviewed ASCII text', () => {
     [98, true],
     [98, false],
   ])
+})
+
+test('approved clicks use real data-channel packet encoding in order', () => {
+  const packets = []
+  const input = new DataChannelInput()
+  input.bind({ readyState: 'open', send: (buffer) => packets.push([...new Uint8Array(buffer)]) })
+  const screen = {
+    width: 800,
+    height: 450,
+    remoteWidth: 1600,
+    remoteHeight: 900,
+    session: 'me',
+    capturedAt: Date.now(),
+  }
+  const client = {
+    state: {
+      session_id: 'me',
+      connection: { status: 'connected' },
+      video: { playing: true },
+      control: { host_id: 'me', locked: false },
+      screen: { size: { width: 1600, height: 900 } },
+    },
+    input,
+    transport: { input },
+  }
+  performSuggestion(client, { screen, action: { type: 'click', x: 200, y: 100 } })
+  expect(packets).toEqual([
+    [1, 0, 4, 1, 144, 0, 200],
+    [5, 0, 4, 0, 0, 0, 1],
+    [6, 0, 4, 0, 0, 0, 1],
+  ])
+  input.dc.readyState = 'closed'
+  expect(() => performSuggestion(client, { screen, action: { type: 'click', x: 200, y: 100 } })).toThrow(/not ready/)
+  expect(packets).toHaveLength(3)
 })

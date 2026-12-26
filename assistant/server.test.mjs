@@ -12,7 +12,7 @@ async function setup(t, overrides = {}) {
     fetchImpl: async (url, options) => {
       requests.push({ url: String(url), options });
       if (String(url).includes("/api/whoami"))
-        return new Response("{}", { status: 200 });
+        return Response.json({ id: "session-a" });
       return Response.json({ choices: [{ message: { content: "Hello!" } }] });
     },
     ...overrides,
@@ -88,7 +88,7 @@ test("refuses insecure provider URLs and hides provider errors", async (t) => {
   const failure = await setup(t, {
     fetchImpl: async (url) =>
       String(url).includes("whoami")
-        ? new Response("{}")
+        ? Response.json({ id: "session-a" })
         : new Response("provider-secret", { status: 500 }),
   });
   const response = await failure.send(conversation);
@@ -118,4 +118,133 @@ test("forwards a screenshot only when explicitly supplied and refuses invalid im
   });
   assert.equal(invalid.status, 400);
   assert.equal(requests.length, 3);
+});
+
+test("limits each authenticated Neko session independently", async (t) => {
+  let providerCalls = 0;
+  const { send } = await setup(t, {
+    fetchImpl: async (url, options) => {
+      if (String(url).includes("/api/whoami"))
+        return Response.json({
+          id: options.headers.cookie === "session=b" ? "b" : "a",
+        });
+      providerCalls++;
+      return Response.json({ choices: [{ message: { content: "ok" } }] });
+    },
+  });
+  for (let i = 0; i < 5; i++)
+    assert.equal((await send(conversation)).status, 200);
+  assert.equal((await send(conversation)).status, 429);
+  assert.equal((await send(conversation, { cookie: "session=b" })).status, 200);
+  assert.equal(providerCalls, 6);
+});
+
+test("refuses malformed whoami identities rather than sharing an anonymous quota", async (t) => {
+  let calls = 0;
+  const { send } = await setup(t, {
+    fetchImpl: async () => {
+      calls++;
+      return Response.json({});
+    },
+  });
+  assert.equal((await send(conversation)).status, 503);
+  assert.equal(calls, 1);
+});
+
+test("adapts an explicitly configured Anthropic messages API including vision", async (t) => {
+  const requests = [];
+  const { send } = await setup(t, {
+    providerKind: "anthropic",
+    endpoint: "https://provider.example/v1/messages",
+    fetchImpl: async (url, options) => {
+      requests.push({ url: String(url), options });
+      if (String(url).includes("whoami")) return Response.json({ id: "me" });
+      return Response.json({
+        content: [{ type: "text", text: "hello from provider" }],
+      });
+    },
+  });
+  const response = await send({
+    ...conversation,
+    screen: { data: "data:image/jpeg;base64,YWJj", width: 800, height: 450 },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { content: "hello from provider" });
+  assert.equal(requests[1].options.headers["x-api-key"], "server-secret");
+  assert.equal(requests[1].options.headers["anthropic-version"], "2023-06-01");
+  assert.equal(requests[1].options.headers.authorization, undefined);
+  const body = JSON.parse(requests[1].options.body);
+  assert.match(body.system, /user must approve/);
+  assert.deepEqual(body.messages[0].content[1], {
+    type: "image",
+    source: { type: "base64", media_type: "image/jpeg", data: "YWJj" },
+  });
+});
+
+test("uses real HTTP sockets for authentication and provider requests without leaking credentials", async (t) => {
+  const { createServer } = await import("node:http");
+  let providerCount = 0;
+  let authHeader;
+  let providerHeaders;
+  let providerPayload;
+  const neko = createServer((req, res) => {
+    authHeader = req.headers.authorization;
+    if (req.url !== "/api/whoami" || authHeader !== "Bearer room-token") {
+      res.writeHead(401).end();
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ id: "room-session", profile: {}, state: {} }));
+  });
+  const provider = createServer(async (req, res) => {
+    providerCount++;
+    providerHeaders = req.headers;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    providerPayload = JSON.parse(Buffer.concat(chunks));
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: "socket response" } }],
+      }),
+    );
+  });
+  await Promise.all(
+    [neko, provider].map(
+      (server) =>
+        new Promise((resolve) => server.listen(0, "127.0.0.1", resolve)),
+    ),
+  );
+  t.after(() => {
+    neko.close();
+    provider.close();
+  });
+  const { send } = await setup(t, {
+    nekoUrl: `http://127.0.0.1:${neko.address().port}`,
+    // Keep the actual HTTP implementation and authentication path; substitute only
+    // the fake provider's destination because production requires HTTPS.
+    fetchImpl: (url, options) =>
+      fetch(
+        String(url).startsWith("https://provider.example/")
+          ? `http://127.0.0.1:${provider.address().port}/v1/chat/completions`
+          : url,
+        options,
+      ),
+  });
+  const denied = await send(conversation, {
+    cookie: "",
+    authorization: "Bearer wrong",
+  });
+  assert.equal(denied.status, 401);
+  assert.equal(providerCount, 0);
+  const response = await send(conversation, {
+    cookie: "",
+    authorization: "Bearer room-token",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { content: "socket response" });
+  assert.equal(authHeader, "Bearer room-token");
+  assert.equal(providerHeaders.authorization, "Bearer server-secret");
+  assert.equal(providerHeaders.cookie, undefined);
+  assert.deepEqual(providerPayload.messages, conversation.messages);
 });
