@@ -14,8 +14,9 @@
     "test": "npm run test --workspace=screen-2-screen-client",
     "lint": "npm run check:lint --workspace=screen-2-screen-client",
     "format": "npm run format --workspace=screen-2-screen-client",
-    "check": "npm run check --workspace=screen-2-screen-client",
-    "test:browser": "playwright test"
+    "check": "npm run check --workspace=screen-2-screen-client && npm run check:assistant",
+    "test:browser": "playwright test",
+    "check:assistant": "node --test assistant/server.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

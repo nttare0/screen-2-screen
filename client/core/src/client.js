@@ -255,7 +255,9 @@ export class NekoClient {
       })
   }
   send(event, payload) {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ event, payload }))
+    if (this.ws?.readyState !== 1) return false
+    this.ws.send(JSON.stringify({ event, payload }))
+    return true
   }
   // the stream: connected only once the transport is; its status counts while the socket is up
   onTransportState(s) {

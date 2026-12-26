@@ -78,7 +78,7 @@ export declare class NekoClient {
   private close
   private openSocket
   private onSocketLost
-  send(event: string, payload?: any): void
+  send(event: string, payload?: any): boolean
   private onTransportState
   private sessionInfo
   private onMessage

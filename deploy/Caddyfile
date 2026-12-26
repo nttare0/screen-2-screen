@@ -1,0 +1,8 @@
+{$NEKO_DOMAIN} {
+    handle /assistant/* {
+        reverse_proxy assistant:8081
+    }
+    handle {
+        reverse_proxy neko:8080
+    }
+}

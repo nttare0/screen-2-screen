@@ -3,6 +3,8 @@ import { scoped } from '@/state/app'
 export const createChatStore = () =>
   createStore(() => ({
     lines: [],
+    // Kept per room instance while switching tabs; cleared on logout.
+    draft: '',
     // messages received, for the unread badge
     texts: 0,
     // chat/init: the server's chat plugin is on

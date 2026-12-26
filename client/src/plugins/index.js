@@ -1,7 +1,8 @@
 import { chat } from './chat'
 import { filetransfer } from './filetransfer'
+import { assistant } from './assistant'
 // the plugins of this build, in side-panel order; adding one is its folder plus a line here
-export const plugins = [chat, filetransfer]
+export const plugins = [chat, filetransfer, assistant]
 // what the plugins put into each place of the GUI, in registry order; filled once by initPlugins
 const slots = { 'side.tab': [], 'header.item': [], 'member.menu': [] }
 let filled = false

@@ -27,22 +27,29 @@ export function Chat() {
   const sessions = useStore(client.store, (s) => s.sessions)
   const muted = useStore(client.store, selectMuted)
   const store = chat(neko)
-  const { lines, enabled } = useStore(
+  const { lines, enabled, text } = useStore(
     store,
-    useShallow((s) => ({ lines: s.lines, enabled: s.enabled })),
+    useShallow((s) => ({ lines: s.lines, enabled: s.enabled, text: s.draft })),
   )
-  const [text, setText] = useState('')
+  const setText = (draft) => store.setState({ draft })
+  const [sendError, setSendError] = useState(false)
+  const [awayFromLatest, setAwayFromLatest] = useState(false)
+  const following = useRef(true)
   const [picker, setPicker] = useState(false)
   const history = useRef(null)
   const input = useRef(null)
   useEffect(() => loadEmoji(store), [store])
   const last = lines[lines.length - 1]?.seq
   useLayoutEffect(() => {
-    if (history.current) history.current.scrollTop = history.current.scrollHeight
+    if (history.current && following.current) history.current.scrollTop = history.current.scrollHeight
   }, [last])
   const send = () => {
     if (!text.trim()) return
-    sendChat(neko, text)
+    if (!sendChat(neko, text)) {
+      setSendError(true)
+      return
+    }
+    setSendError(false)
     setText('')
   }
   const onKeyDown = (e) => {
@@ -70,6 +77,11 @@ export function Chat() {
         tabIndex={0}
         aria-label="Chat messages"
         aria-live="polite"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48
+          setAwayFromLatest(!following.current)
+        }}
         className="workspace-scroll min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-4 py-3"
       >
         {lines.length === 0 && (
@@ -124,8 +136,27 @@ export function Chat() {
           )
         })}
       </ul>
+      {awayFromLatest && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mx-auto mb-2 shrink-0"
+          onClick={() => {
+            following.current = true
+            history.current.scrollTop = history.current.scrollHeight
+            setAwayFromLatest(false)
+          }}
+        >
+          Jump to latest
+        </Button>
+      )}
       {enabled && !muted ? (
         <div className="shrink-0 px-3 pt-1 pb-3">
+          {sendError && (
+            <p role="alert" className="mb-2 text-xs text-destructive">
+              Message not sent. Check your connection and try again; your draft has been kept.
+            </p>
+          )}
           <div className="rounded-xl border bg-background p-2 shadow-sm focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/15">
             <Textarea
               ref={input}

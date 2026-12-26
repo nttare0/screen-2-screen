@@ -21,7 +21,6 @@ import { cn } from '@/lib/utils'
 import { useActions } from '@/state/actions'
 import { useNeko } from '@/state/provider'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Emote } from '@/features/emotes/Emote'
@@ -85,9 +84,6 @@ export function Stage({ hideControls, extraControls }) {
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <MonitorIcon className="size-4 text-muted-foreground" />
           <h2 className="text-xs font-semibold">Shared screen</h2>
-          <Badge variant="secondary" className="ml-1 h-5 rounded px-1.5 text-[9px] font-medium">
-            ROOM 01
-          </Badge>
           <div className="ml-auto flex items-center gap-1">
             {admin && configurations.length > 0 ? (
               <DropdownMenu>

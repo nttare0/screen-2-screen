@@ -19,6 +19,7 @@ const manifest = (id, ns) => ({
 })
 vi.mock('./chat', () => ({ chat: manifest('chat', 'chat') }))
 vi.mock('./filetransfer', () => ({ filetransfer: manifest('filetransfer', 'files') }))
+vi.mock('./assistant', () => ({ assistant: { id: 'assistant', ns: 'chat' } }))
 // a registry as at start-up
 const fresh = async () => {
   vi.resetModules()
@@ -36,6 +37,7 @@ test('initPlugins fills the slots in registry order and runs each init', async (
     [
       ['chat', 'chat'],
       ['filetransfer', 'files'],
+      ['assistant', 'chat'],
     ],
   )
   assert.deepEqual(useSlot('side.tab'), [])

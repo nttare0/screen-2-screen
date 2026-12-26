@@ -1,7 +1,11 @@
 import { scoped } from '@/state/app'
 import { api } from '@/state/api'
 export function sendChat({ client }, text) {
-  client.send('chat/message', { text })
+  try {
+    return client.send('chat/message', { text })
+  } catch {
+    return false
+  }
 }
 // who toggled a member's chat permission, when it was us (the server does not say)
 export const mutedByMe = scoped(() => new Set())

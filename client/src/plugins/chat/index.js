@@ -56,7 +56,7 @@ export const chat = {
     const lines = store(neko)
     // the room's event lines ("bob took the controls") are shown in the chat
     bus.on('log', (id, name, content) => push(lines, { id, name, type: 'event', content, created: new Date() }))
-    bus.on('logout', () => lines.setState({ lines: [], texts: 0 }))
+    bus.on('logout', () => lines.setState({ lines: [], texts: 0, draft: '' }))
     // muted / unmuted lines: who may send, per session; a change after the member list is known
     // is someone's mute (ours when mutedByMe says so, the server does not say)
     let initialized = false

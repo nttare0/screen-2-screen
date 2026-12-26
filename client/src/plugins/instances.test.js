@@ -22,7 +22,7 @@ const update = { enabled: true, root_dir: '/', user_download: true, user_upload:
 test('the slots are filled once, whatever the number of instances', () => {
   assert.deepEqual(
     useSlot('side.tab').map((x) => x.id),
-    ['chat', 'files'],
+    ['chat', 'files', 'assistant'],
   )
   assert.deepEqual(
     useSlot('header.item').map((x) => x.id),
@@ -67,4 +67,12 @@ test("a plugin's wiring is per instance: the bus lines and the logout of one", (
   a.bus.emit('logout')
   assert.deepEqual([chat(a).getState().lines, files(a).getState().uploads], [[], []])
   assert.equal(files(b).getState().uploads.length, 1)
+})
+
+test('chat drafts stay isolated per instance and clear on logout', () => {
+  chat(a).setState({ draft: 'unfinished message' })
+  assert.equal(chat(a).getState().draft, 'unfinished message')
+  assert.equal(chat(b).getState().draft, '')
+  a.bus.emit('logout')
+  assert.equal(chat(a).getState().draft, '')
 })

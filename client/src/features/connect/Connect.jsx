@@ -1,4 +1,4 @@
-// Modified for Screen 2 Screen: an accessible sign-in/reconnection flow with explicit preview mode.
+// Modified for Screen 2 Screen: an accessible sign-in and reconnection flow.
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useStore } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
@@ -31,6 +31,7 @@ export function Connect() {
   )
   const [oauth, setOauth] = useState({})
   const [unavailable, setUnavailable] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [displayname, setDisplayname] = useState(params.get('usr') || '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -52,21 +53,28 @@ export function Connect() {
     },
     [neko],
   )
+  const checkServer = useCallback(async () => {
+    setChecking(true)
+    try {
+      const config = await client.api.req('GET', '/oauth/config', undefined, { signal: AbortSignal.timeout(10000) })
+      if (!config || typeof config.enabled !== 'boolean') throw new Error('Invalid server response')
+      setOauth(config)
+      setUnavailable(false)
+    } catch {
+      setUnavailable(true)
+    } finally {
+      setChecking(false)
+    }
+  }, [client])
   useEffect(() => {
-    client.api
-      .req('GET', '/oauth/config')
-      .then((config) => {
-        setOauth(config)
-        setUnavailable(false)
-      })
-      .catch(() => setUnavailable(true))
+    void checkServer()
     if (invite !== null || params.has('usr') || params.has('token')) {
       const url = new URL(location.href)
       for (const k of ['pwd', 'usr', 'token']) url.searchParams.delete(k)
       history.replaceState(null, '', url)
     }
     if (invite && params.get('usr')) void loginOnce(params.get('usr'), invite)
-  }, [neko, client, loginOnce])
+  }, [checkServer, loginOnce])
   const login = (e) => {
     e.preventDefault()
     if (!displayname.trim()) return setError(t('connect.empty_displayname'))
@@ -171,7 +179,17 @@ export function Connect() {
                 <Alert>
                   <WifiSlashIcon className="size-4" />
                   <AlertTitle>No server reachable</AlertTitle>
-                  <AlertDescription>Start the Neko backend and reload.</AlertDescription>
+                  <AlertDescription>Check the server connection, then try again.</AlertDescription>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    disabled={checking}
+                    onClick={checkServer}
+                  >
+                    {checking ? 'Checking…' : 'Retry connection'}
+                  </Button>
                 </Alert>
               )}
               {passwordLogin && (

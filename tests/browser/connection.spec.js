@@ -39,3 +39,27 @@ test("uses the backend login endpoint and reports rejected credentials", async (
   await expect.poll(() => loginBody).toContain("Alice");
   await expect(page.getByTestId("connect")).toBeVisible();
 });
+
+test("retries the server check without discarding the sign-in form", async ({
+  page,
+}) => {
+  let online = false;
+  await page.route("**/api/**", async (route) => {
+    if (
+      new URL(route.request().url()).pathname.endsWith("/oauth/config") &&
+      online
+    ) {
+      return route.fulfill({
+        json: { enabled: false, password_login_enabled: true },
+      });
+    }
+    return route.abort();
+  });
+  await page.goto("/");
+  await expect(page.getByText("No server reachable")).toBeVisible();
+  await page.locator("#display-name").fill("Alice");
+  online = true;
+  await page.getByRole("button", { name: "Retry connection" }).click();
+  await expect(page.getByText("No server reachable")).toBeHidden();
+  await expect(page.locator("#display-name")).toHaveValue("Alice");
+});

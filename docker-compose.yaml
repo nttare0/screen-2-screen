@@ -9,8 +9,8 @@ services:
     restart: unless-stopped
     shm_size: 2gb
     ports:
-      - '8080:8080'
-      - '52000-52100:52000-52100/udp'
+      - "${NEKO_HTTP_BIND:-0.0.0.0}:8080:8080"
+      - "52000-52100:52000-52100/udp"
     environment:
       NEKO_MEMBER_PROVIDER: multiuser
       NEKO_WEBRTC_EPR: 52000-52100
@@ -22,3 +22,34 @@ services:
     # Optional persistent Firefox profile:
     # volumes:
     #   - ./profile:/home/neko/.mozilla/firefox/profile.default
+
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - neko
+      - assistant
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NEKO_DOMAIN: ${NEKO_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  assistant:
+    build: ./assistant
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      ASSISTANT_API_URL: ${ASSISTANT_API_URL:-}
+      ASSISTANT_API_KEY: ${ASSISTANT_API_KEY:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_PUBLIC_ORIGIN: https://${NEKO_DOMAIN:-localhost}
+
+volumes:
+  caddy_data:
+  caddy_config:
